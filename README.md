@@ -15,7 +15,7 @@ Full-stack **Human Capital Management (HCM) Portal** tailored for E-Waste recycl
 ## Tech Stack
 
 - **Frontend**: React 18, Vite 6, `lucide-react`, custom eco-industrial CSS design system
-- **Backend**: Node.js (ESM), Express 4, CORS, `dotenv`, JSON-file backed store (`server/src/data/db.json`, auto-seeded on first run)
+- **Backend**: Node.js >= 22.5 (ESM), Express 4, CORS, `dotenv`, **SQLite** via built-in `node:sqlite` (`server/src/data/ewaste-hcm.db`, WAL mode, foreign keys, auto-seeded on startup)
 
 ## Getting Started
 
@@ -23,10 +23,13 @@ Full-stack **Human Capital Management (HCM) Portal** tailored for E-Waste recycl
 # 1. Install dependencies for both server and client
 npm run install:all
 
-# 2. Start the Node.js API server (http://localhost:4000)
+# 2. (Optional) Seed or re-seed the SQLite database explicitly
+npm run seed
+
+# 3. Start the Node.js API server (http://localhost:4000)
 npm run dev:server
 
-# 3. In a second terminal, start the React client (http://localhost:5173)
+# 4. In a second terminal, start the React client (http://localhost:5173)
 npm run dev:client
 ```
 

@@ -1,15 +1,25 @@
 import { Router } from 'express';
-import { loadDb } from '../data/store.js';
+import { db } from '../data/db.js';
 
 const router = Router();
 
 router.get('/', (_req, res) => {
-  const db = loadDb();
-  const siteMap = Object.fromEntries(db.sites.map((s) => [s.id, s]));
+  const employees = db.prepare(`
+    SELECT
+      e.*,
+      COALESCE(s.code, 'N/A') AS siteCode,
+      COALESCE((
+        SELECT SUM(a.overtimeHours)
+        FROM attendance a
+        WHERE a.employeeId = e.id
+      ), 0) AS overtimeHours
+    FROM employees e
+    LEFT JOIN sites s ON s.id = e.siteId
+    ORDER BY e.employeeCode ASC
+  `).all();
 
-  const rows = db.employees.map((e) => {
-    const att = db.attendance.find((a) => a.employeeId === e.id);
-    const overtimeHours = att?.overtimeHours || 0;
+  const rows = employees.map((e) => {
+    const overtimeHours = Number(e.overtimeHours || 0);
     const overtimePay = Math.round((e.baseSalary / 160) * 1.5 * overtimeHours);
     const grossPay = e.baseSalary + e.hazardPayAllowance + overtimePay;
     const deductions = Math.round(grossPay * 0.12);
@@ -21,7 +31,7 @@ router.get('/', (_req, res) => {
       name: e.name,
       role: e.role,
       department: e.department,
-      siteCode: siteMap[e.siteId]?.code || 'N/A',
+      siteCode: e.siteCode,
       baseSalary: e.baseSalary,
       hazardPayAllowance: e.hazardPayAllowance,
       overtimeHours,
