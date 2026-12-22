@@ -4,5 +4,8 @@ build/
 .env
 .env.local
 server/src/data/db.json
+server/src/data/*.db
+server/src/data/*.db-wal
+server/src/data/*.db-shm
 *.log
 .DS_Store

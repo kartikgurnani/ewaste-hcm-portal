@@ -1,87 +1,97 @@
 import { Router } from 'express';
-import { loadDb, computeCertStatus } from '../data/store.js';
+import { db, computeCertStatus } from '../data/db.js';
 
 const router = Router();
 
 router.get('/', (_req, res) => {
-  const db = loadDb();
-  const activeEmployees = db.employees.filter((e) => e.status === 'Active').length;
-  const onLeaveEmployees = db.employees.filter((e) => e.status === 'On Leave').length;
-  const pendingLeaves = db.leaves.filter((l) => l.status === 'Pending').length;
+  const employeeStats = db.prepare(`
+    SELECT
+      COUNT(*) AS totalEmployees,
+      SUM(CASE WHEN status = 'Active' THEN 1 ELSE 0 END) AS activeEmployees,
+      SUM(CASE WHEN status = 'On Leave' THEN 1 ELSE 0 END) AS onLeaveEmployees,
+      COALESCE(SUM(baseSalary + hazardPayAllowance), 0) AS monthlyPayroll
+    FROM employees
+  `).get();
 
-  const certStatuses = db.certifications.map((c) => ({
-    ...c,
-    status: computeCertStatus(c.expiryDate),
-  }));
-  const validCerts = certStatuses.filter((c) => c.status === 'Valid').length;
-  const expiringSoonCerts = certStatuses.filter((c) => c.status === 'Expiring Soon').length;
-  const expiredCerts = certStatuses.filter((c) => c.status === 'Expired').length;
+  const totalSites = db.prepare('SELECT COUNT(*) AS count FROM sites').get().count;
+  const pendingLeaves = db.prepare("SELECT COUNT(*) AS count FROM leaves WHERE status = 'Pending'").get().count;
 
-  const presentToday = db.attendance.filter(
-    (a) => a.status === 'Present' || a.status === 'Late'
-  ).length;
-  const totalOvertime = db.attendance.reduce((sum, a) => sum + (a.overtimeHours || 0), 0);
+  const attendanceStats = db.prepare(`
+    SELECT
+      SUM(CASE WHEN status IN ('Present', 'Late') THEN 1 ELSE 0 END) AS presentToday,
+      COALESCE(SUM(overtimeHours), 0) AS totalOvertimeHours
+    FROM attendance
+  `).get();
 
-  const deptCounts = db.employees.reduce((acc, emp) => {
-    acc[emp.department] = (acc[emp.department] || 0) + 1;
-    return acc;
-  }, {});
+  const certs = db.prepare(`
+    SELECT c.*, e.name AS employeeName
+    FROM certifications c
+    LEFT JOIN employees e ON e.id = c.employeeId
+  `).all().map((c) => ({ ...c, status: computeCertStatus(c.expiryDate) }));
 
-  const monthlyPayroll = db.employees.reduce(
-    (sum, e) => sum + Number(e.baseSalary || 0) + Number(e.hazardPayAllowance || 0),
-    0
-  );
+  const validCerts = certs.filter((c) => c.status === 'Valid').length;
+  const expiringSoonCerts = certs.filter((c) => c.status === 'Expiring Soon').length;
+  const expiredCerts = certs.filter((c) => c.status === 'Expired').length;
+
+  const departmentBreakdown = db.prepare(`
+    SELECT department, COUNT(*) AS count
+    FROM employees
+    GROUP BY department
+    ORDER BY count DESC
+  `).all();
+
+  const sites = db.prepare(`
+    SELECT s.*, COUNT(e.id) AS staffCount
+    FROM sites s
+    LEFT JOIN employees e ON e.siteId = s.id
+    GROUP BY s.id
+    ORDER BY s.code ASC
+  `).all();
+
+  const pendingLeaveRows = db.prepare(`
+    SELECT l.*, e.name AS employeeName
+    FROM leaves l
+    LEFT JOIN employees e ON e.id = l.employeeId
+    WHERE l.status = 'Pending'
+    ORDER BY l.appliedAt DESC
+  `).all();
 
   res.json({
     summary: {
-      totalEmployees: db.employees.length,
-      activeEmployees,
-      onLeaveEmployees,
-      totalSites: db.sites.length,
+      totalEmployees: employeeStats.totalEmployees,
+      activeEmployees: employeeStats.activeEmployees || 0,
+      onLeaveEmployees: employeeStats.onLeaveEmployees || 0,
+      totalSites,
       pendingLeaves,
-      presentToday,
-      totalOvertimeHours: Number(totalOvertime.toFixed(1)),
-      complianceRatePct: certStatuses.length
-        ? Math.round(((validCerts + expiringSoonCerts) / certStatuses.length) * 100)
+      presentToday: attendanceStats.presentToday || 0,
+      totalOvertimeHours: Number((attendanceStats.totalOvertimeHours || 0).toFixed(1)),
+      complianceRatePct: certs.length
+        ? Math.round(((validCerts + expiringSoonCerts) / certs.length) * 100)
         : 100,
       validCerts,
       expiringSoonCerts,
       expiredCerts,
-      monthlyPayroll,
+      monthlyPayroll: employeeStats.monthlyPayroll || 0,
     },
-    departmentBreakdown: Object.entries(deptCounts).map(([department, count]) => ({
-      department,
-      count,
-    })),
-    sites: db.sites.map((site) => ({
-      ...site,
-      staffCount: db.employees.filter((e) => e.siteId === site.id).length,
-    })),
+    departmentBreakdown,
+    sites,
     recentAlerts: [
-      ...certStatuses
+      ...certs
         .filter((c) => c.status !== 'Valid')
-        .map((c) => {
-          const emp = db.employees.find((e) => e.id === c.employeeId);
-          return {
-            id: `alert-${c.id}`,
-            severity: c.status === 'Expired' ? 'danger' : 'warning',
-            title: `${c.name} (${c.status})`,
-            detail: `${emp ? emp.name : 'Unknown'} · Expires ${c.expiryDate}`,
-            category: 'Certification',
-          };
-        }),
-      ...db.leaves
-        .filter((l) => l.status === 'Pending')
-        .map((l) => {
-          const emp = db.employees.find((e) => e.id === l.employeeId);
-          return {
-            id: `alert-${l.id}`,
-            severity: 'info',
-            title: `Pending ${l.type}`,
-            detail: `${emp ? emp.name : 'Unknown'} · ${l.startDate} to ${l.endDate} (${l.days}d)`,
-            category: 'Leave',
-          };
-        }),
+        .map((c) => ({
+          id: `alert-${c.id}`,
+          severity: c.status === 'Expired' ? 'danger' : 'warning',
+          title: `${c.name} (${c.status})`,
+          detail: `${c.employeeName || 'Unknown'} · Expires ${c.expiryDate}`,
+          category: 'Certification',
+        })),
+      ...pendingLeaveRows.map((l) => ({
+        id: `alert-${l.id}`,
+        severity: 'info',
+        title: `Pending ${l.type}`,
+        detail: `${l.employeeName || 'Unknown'} · ${l.startDate} to ${l.endDate} (${l.days}d)`,
+        category: 'Leave',
+      })),
     ],
   });
 });

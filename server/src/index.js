@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 
+import { runSeed } from './data/seed.js';
 import dashboardRouter from './routes/dashboard.js';
 import employeesRouter from './routes/employees.js';
 import sitesRouter from './routes/sites.js';
@@ -9,6 +10,8 @@ import attendanceRouter from './routes/attendance.js';
 import leavesRouter from './routes/leaves.js';
 import certificationsRouter from './routes/certifications.js';
 import payrollRouter from './routes/payroll.js';
+
+runSeed();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
@@ -24,6 +27,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'ewaste-hcm-server',
+    storage: 'sqlite',
     timestamp: new Date().toISOString(),
   });
 });

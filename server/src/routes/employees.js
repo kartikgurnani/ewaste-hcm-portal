@@ -1,41 +1,44 @@
 import { Router } from 'express';
-import { loadDb, saveDb, createId } from '../data/store.js';
+import { db, createId } from '../data/db.js';
 
 const router = Router();
 
 router.get('/', (req, res) => {
-  const db = loadDb();
   const { search = '', department = '', siteId = '', status = '' } = req.query;
-  const q = search.trim().toLowerCase();
+  const conditions = [];
+  const params = [];
 
-  const siteMap = Object.fromEntries(db.sites.map((s) => [s.id, s]));
+  if (department) {
+    conditions.push('e.department = ?');
+    params.push(department);
+  }
+  if (siteId) {
+    conditions.push('e.siteId = ?');
+    params.push(siteId);
+  }
+  if (status) {
+    conditions.push('e.status = ?');
+    params.push(status);
+  }
+  if (search.trim()) {
+    const like = `%${search.trim().toLowerCase()}%`;
+    conditions.push('(LOWER(e.name) LIKE ? OR LOWER(e.role) LIKE ? OR LOWER(e.employeeCode) LIKE ? OR LOWER(e.email) LIKE ?)');
+    params.push(like, like, like, like);
+  }
 
-  const filtered = db.employees
-    .filter((e) => {
-      if (department && e.department !== department) return false;
-      if (siteId && e.siteId !== siteId) return false;
-      if (status && e.status !== status) return false;
-      if (q) {
-        return (
-          e.name.toLowerCase().includes(q) ||
-          e.role.toLowerCase().includes(q) ||
-          e.employeeCode.toLowerCase().includes(q) ||
-          e.email.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    })
-    .map((e) => ({
-      ...e,
-      siteName: siteMap[e.siteId]?.name || 'Unassigned',
-      siteCode: siteMap[e.siteId]?.code || 'N/A',
-    }));
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const rows = db.prepare(`
+    SELECT e.*, COALESCE(s.name, 'Unassigned') AS siteName, COALESCE(s.code, 'N/A') AS siteCode
+    FROM employees e
+    LEFT JOIN sites s ON s.id = e.siteId
+    ${where}
+    ORDER BY e.employeeCode ASC
+  `).all(...params);
 
-  res.json(filtered);
+  res.json(rows);
 });
 
 router.post('/', (req, res) => {
-  const db = loadDb();
   const {
     name,
     email,
@@ -55,12 +58,17 @@ router.post('/', (req, res) => {
     });
   }
 
-  const nextNum = 1001 + db.employees.length;
+  const siteExists = db.prepare('SELECT id FROM sites WHERE id = ?').get(siteId);
+  if (!siteExists) {
+    return res.status(400).json({ error: 'Selected recycling site does not exist.' });
+  }
+
+  const count = db.prepare('SELECT COUNT(*) AS count FROM employees').get().count;
   const employee = {
     id: createId('emp'),
-    employeeCode: `EW-${nextNum}`,
+    employeeCode: `EW-${1001 + count + Math.floor(Math.random() * 5)}`,
     name: name.trim(),
-    email: email.trim(),
+    email: email.trim().toLowerCase(),
     phone: phone.trim(),
     role: role.trim(),
     department: department.trim(),
@@ -73,48 +81,62 @@ router.post('/', (req, res) => {
     leaveBalanceDays: Number(leaveBalanceDays) || 12,
   };
 
-  db.employees.push(employee);
-  saveDb(db);
-  res.status(201).json(employee);
+  try {
+    db.prepare(`
+      INSERT INTO employees (
+        id, employeeCode, name, email, phone, role, department,
+        siteId, status, shift, joinDate, baseSalary, hazardPayAllowance, leaveBalanceDays
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      employee.id, employee.employeeCode, employee.name, employee.email,
+      employee.phone, employee.role, employee.department, employee.siteId,
+      employee.status, employee.shift, employee.joinDate,
+      employee.baseSalary, employee.hazardPayAllowance, employee.leaveBalanceDays
+    );
+    res.status(201).json(employee);
+  } catch (err) {
+    if (String(err.message).includes('UNIQUE')) {
+      return res.status(409).json({ error: 'Employee email or code already exists.' });
+    }
+    throw err;
+  }
 });
 
 router.put('/:id', (req, res) => {
-  const db = loadDb();
-  const idx = db.employees.findIndex((e) => e.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'Employee not found.' });
+  const existing = db.prepare('SELECT * FROM employees WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Employee not found.' });
 
   const allowed = [
-    'name',
-    'email',
-    'phone',
-    'role',
-    'department',
-    'siteId',
-    'status',
-    'shift',
-    'baseSalary',
-    'hazardPayAllowance',
-    'leaveBalanceDays',
+    'name', 'email', 'phone', 'role', 'department', 'siteId',
+    'status', 'shift', 'baseSalary', 'hazardPayAllowance', 'leaveBalanceDays',
   ];
+  const updated = { ...existing };
   for (const key of allowed) {
     if (req.body[key] !== undefined) {
-      db.employees[idx][key] = ['baseSalary', 'hazardPayAllowance', 'leaveBalanceDays'].includes(key)
+      updated[key] = ['baseSalary', 'hazardPayAllowance', 'leaveBalanceDays'].includes(key)
         ? Number(req.body[key]) || 0
         : req.body[key];
     }
   }
-  saveDb(db);
-  res.json(db.employees[idx]);
+
+  db.prepare(`
+    UPDATE employees
+    SET name = ?, email = ?, phone = ?, role = ?, department = ?, siteId = ?,
+        status = ?, shift = ?, baseSalary = ?, hazardPayAllowance = ?, leaveBalanceDays = ?
+    WHERE id = ?
+  `).run(
+    updated.name, updated.email, updated.phone, updated.role, updated.department,
+    updated.siteId, updated.status, updated.shift, updated.baseSalary,
+    updated.hazardPayAllowance, updated.leaveBalanceDays, req.params.id
+  );
+
+  res.json(updated);
 });
 
 router.delete('/:id', (req, res) => {
-  const db = loadDb();
-  const idx = db.employees.findIndex((e) => e.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'Employee not found.' });
-
-  const [removed] = db.employees.splice(idx, 1);
-  saveDb(db);
-  res.json({ deleted: removed.id });
+  const info = db.prepare('DELETE FROM employees WHERE id = ?').run(req.params.id);
+  if (info.changes === 0) return res.status(404).json({ error: 'Employee not found.' });
+  res.json({ deleted: req.params.id });
 });
 
 export default router;

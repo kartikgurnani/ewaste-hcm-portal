@@ -1,26 +1,29 @@
 import { Router } from 'express';
-import { loadDb, saveDb, createId, computeCertStatus } from '../data/store.js';
+import { db, createId, computeCertStatus } from '../data/db.js';
 
 const router = Router();
 
 router.get('/', (_req, res) => {
-  const db = loadDb();
-  const empMap = Object.fromEntries(db.employees.map((e) => [e.id, e]));
-  const items = db.certifications.map((c) => ({
+  const rows = db.prepare(`
+    SELECT c.*, COALESCE(e.name, 'Unknown') AS employeeName, COALESCE(e.role, '') AS employeeRole
+    FROM certifications c
+    LEFT JOIN employees e ON e.id = c.employeeId
+    ORDER BY c.expiryDate ASC
+  `).all().map((c) => ({
     ...c,
     status: computeCertStatus(c.expiryDate),
-    employeeName: empMap[c.employeeId]?.name || 'Unknown',
-    employeeRole: empMap[c.employeeId]?.role || '',
   }));
-  res.json(items);
+  res.json(rows);
 });
 
 router.post('/', (req, res) => {
-  const db = loadDb();
   const { employeeId, name, issuer, certificateNumber, issuedDate, expiryDate } = req.body;
   if (!employeeId || !name || !issuer || !expiryDate) {
     return res.status(400).json({ error: 'employeeId, name, issuer, and expiryDate are required.' });
   }
+  const emp = db.prepare('SELECT id FROM employees WHERE id = ?').get(employeeId);
+  if (!emp) return res.status(404).json({ error: 'Employee not found.' });
+
   const cert = {
     id: createId('cert'),
     employeeId,
@@ -31,23 +34,29 @@ router.post('/', (req, res) => {
     expiryDate,
     status: computeCertStatus(expiryDate),
   };
-  db.certifications.unshift(cert);
-  saveDb(db);
+
+  db.prepare(`
+    INSERT INTO certifications (id, employeeId, name, issuer, certificateNumber, issuedDate, expiryDate, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    cert.id, cert.employeeId, cert.name, cert.issuer,
+    cert.certificateNumber, cert.issuedDate, cert.expiryDate, cert.status
+  );
   res.status(201).json(cert);
 });
 
 router.patch('/:id/renew', (req, res) => {
-  const db = loadDb();
-  const cert = db.certifications.find((c) => c.id === req.params.id);
+  const cert = db.prepare('SELECT * FROM certifications WHERE id = ?').get(req.params.id);
   if (!cert) return res.status(404).json({ error: 'Certification not found.' });
 
   const newExpiry = req.body.expiryDate;
   if (!newExpiry) return res.status(400).json({ error: 'expiryDate is required.' });
-  cert.expiryDate = newExpiry;
-  cert.issuedDate = new Date().toISOString().slice(0, 10);
-  cert.status = computeCertStatus(newExpiry);
-  saveDb(db);
-  res.json(cert);
+  const issuedDate = new Date().toISOString().slice(0, 10);
+  const status = computeCertStatus(newExpiry);
+
+  db.prepare('UPDATE certifications SET expiryDate = ?, issuedDate = ?, status = ? WHERE id = ?')
+    .run(newExpiry, issuedDate, status, cert.id);
+  res.json({ ...cert, expiryDate: newExpiry, issuedDate, status });
 });
 
 export default router;
