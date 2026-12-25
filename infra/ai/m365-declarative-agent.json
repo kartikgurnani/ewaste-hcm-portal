@@ -1,0 +1,19 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/copilot/declarative-agent/v1.2/schema.json",
+  "version": "v1.2",
+  "name": "EcoRecycle HCM Copilot",
+  "description": "Microsoft 365 Copilot agent connected to EcoRecycle HCM for workforce, EHS safety compliance, cloud storage, and WAF security queries.",
+  "instructions": "Use the EcoRecycle HCM OpenAPI plugin to retrieve live data before answering workforce, compliance, document storage, or security questions.",
+  "actions": [
+    {
+      "id": "ecorecycleHcmApi",
+      "file": "https://<YOUR_DOMAIN>/api/ai/m365/openapi.json"
+    }
+  ],
+  "conversation_starters": [
+    { "title": "EHS Compliance", "text": "Which certifications are expired or expiring soon?" },
+    { "title": "Pending Leaves", "text": "List pending Safety Rest and leave requests." },
+    { "title": "Security Posture", "text": "Summarize Akamai, Cloudflare, Azure Front Door, and GCP WAF status." },
+    { "title": "Cloud Documents", "text": "List documents across S3, GCS, and Cloudflare R2." }
+  ]
+}

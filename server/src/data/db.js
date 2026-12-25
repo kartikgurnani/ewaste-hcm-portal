@@ -86,6 +86,70 @@ db.exec(`
     status TEXT NOT NULL,
     FOREIGN KEY (employeeId) REFERENCES employees(id) ON UPDATE CASCADE ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS integration_configs (
+    id TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    mode TEXT NOT NULL DEFAULT 'monitor',
+    configJson TEXT NOT NULL DEFAULT '{}',
+    updatedAt TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS security_events (
+    id TEXT PRIMARY KEY,
+    requestId TEXT,
+    provider TEXT NOT NULL,
+    action TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'info',
+    ruleId TEXT,
+    reason TEXT NOT NULL,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    clientIp TEXT,
+    country TEXT,
+    rayId TEXT,
+    timestamp TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    fileName TEXT NOT NULL,
+    mimeType TEXT NOT NULL DEFAULT 'application/octet-stream',
+    sizeBytes INTEGER NOT NULL DEFAULT 0,
+    category TEXT NOT NULL DEFAULT 'Compliance',
+    provider TEXT NOT NULL DEFAULT 'local',
+    bucket TEXT,
+    objectKey TEXT NOT NULL,
+    etag TEXT,
+    url TEXT,
+    employeeId TEXT,
+    siteId TEXT,
+    uploadedBy TEXT NOT NULL DEFAULT 'System',
+    uploadedAt TEXT NOT NULL,
+    storageStatus TEXT NOT NULL DEFAULT 'Stored',
+    metadataJson TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY (employeeId) REFERENCES employees(id) ON UPDATE CASCADE ON DELETE SET NULL,
+    FOREIGN KEY (siteId) REFERENCES sites(id) ON UPDATE CASCADE ON DELETE SET NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS agent_activity (
+    id TEXT PRIMARY KEY,
+    agentType TEXT NOT NULL,
+    action TEXT NOT NULL,
+    toolName TEXT,
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Success',
+    latencyMs INTEGER NOT NULL DEFAULT 0,
+    requestId TEXT,
+    timestamp TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_security_events_ts ON security_events(timestamp DESC);
+  CREATE INDEX IF NOT EXISTS idx_documents_provider ON documents(provider);
+  CREATE INDEX IF NOT EXISTS idx_agent_activity_ts ON agent_activity(timestamp DESC);
 `);
 
 export function withTransaction(fn) {
@@ -105,7 +169,7 @@ export function createId(prefix) {
 }
 
 export function computeCertStatus(expiryDate) {
-  const now = new Date('2026-12-22T00:00:00Z');
+  const now = new Date();
   const exp = new Date(expiryDate);
   if (Number.isNaN(exp.getTime())) return 'Valid';
   const diffDays = (exp - now) / (1000 * 60 * 60 * 24);

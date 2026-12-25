@@ -155,6 +155,40 @@ export default function Dashboard({ onNavigate }) {
           </table>
         </div>
       </div>
+      <div className="card">
+        <div className="card-header">
+          <h2 className="card-title">Platform Infrastructure &amp; AI Integrations</h2>
+        </div>
+        <div className="grid-3" style={{ marginBottom: 0 }}>
+          <div className="alert-item">
+            <div>
+              <div className="alert-title">Edge, WAF &amp; Bot Security</div>
+              <div className="alert-detail">Akamai GTM/WAF, Cloudflare CDN, Azure Front Door/WAF, GCP Armor &amp; reCAPTCHA</div>
+            </div>
+            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('security')}>
+              Open
+            </button>
+          </div>
+          <div className="alert-item">
+            <div>
+              <div className="alert-title">Cloud Storage Vault</div>
+              <div className="alert-detail">Amazon S3, Google Cloud Storage (GCS) &amp; Cloudflare R2</div>
+            </div>
+            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('storage')}>
+              Open
+            </button>
+          </div>
+          <div className="alert-item">
+            <div>
+              <div className="alert-title">AI Agents</div>
+              <div className="alert-detail">Claude MCP Server &amp; Microsoft 365 Copilot Agent</div>
+            </div>
+            <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('ai-agents')}>
+              Open
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
