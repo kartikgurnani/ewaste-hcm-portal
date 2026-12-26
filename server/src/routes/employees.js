@@ -63,10 +63,13 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Selected recycling site does not exist.' });
   }
 
-  const count = db.prepare('SELECT COUNT(*) AS count FROM employees').get().count;
+  const maxRow = db
+    .prepare("SELECT MAX(CAST(SUBSTR(employeeCode, 4) AS INTEGER)) AS maxNum FROM employees WHERE employeeCode LIKE 'EW-%'")
+    .get();
+  const nextNum = Math.max(1000, Number(maxRow?.maxNum) || 1000) + 1;
   const employee = {
     id: createId('emp'),
-    employeeCode: `EW-${1001 + count + Math.floor(Math.random() * 5)}`,
+    employeeCode: `EW-${nextNum}`,
     name: name.trim(),
     email: email.trim().toLowerCase(),
     phone: phone.trim(),

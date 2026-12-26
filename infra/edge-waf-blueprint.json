@@ -1,0 +1,80 @@
+{
+  "name": "ecorecycle-hcm-edge-platform",
+  "version": "1.0.0",
+  "description": "Reference edge delivery, WAF, bot protection, and failover configuration for EcoRecycle HCM",
+  "akamai": {
+    "gtm": {
+      "property": "gtm.ecorecycle-hcm.example",
+      "type": "weighted-round-robin-with-liveness",
+      "livenessTest": {
+        "testInterval": 30,
+        "testObject": "/api/health/gtm",
+        "testObjectProtocol": "HTTPS",
+        "testObjectPort": 443,
+        "httpError4xx": true,
+        "httpError5xx": true
+      },
+      "trafficTargets": [
+        { "datacenterId": "BLR-DC1", "region": "ap-south-1", "weight": 60 },
+        { "datacenterId": "PUN-DC2", "region": "ap-south-2", "weight": 40 }
+      ]
+    },
+    "waf": {
+      "product": "Akamai App & API Protector",
+      "policyId": "kona-default-policy",
+      "forwardHeaders": ["True-Client-IP", "Akamai-GRN", "Akamai-Bot", "X-Akamai-Edgescape"],
+      "botScoreThreshold": 70
+    }
+  },
+  "cloudflare": {
+    "cdn": {
+      "sslMode": "strict",
+      "cacheRules": [
+        { "expression": "starts_with(http.request.uri.path, \"/api/ai/m365/\")", "edgeTtlSec": 300 },
+        { "expression": "starts_with(http.request.uri.path, \"/api/\")", "bypassCache": true }
+      ],
+      "headers": ["CF-Connecting-IP", "CF-Ray", "CF-IPCountry", "CF-Cache-Status"]
+    },
+    "r2": {
+      "bucket": "ecorecycle-r2-vault",
+      "s3EndpointTemplate": "https://<CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com",
+      "region": "auto"
+    }
+  },
+  "azure": {
+    "frontDoor": {
+      "profileName": "afd-ecorecycle-prod",
+      "healthProbePath": "/api/health/gtm",
+      "originLockdownHeader": "X-Azure-FDID",
+      "note": "Set AZURE_FRONT_DOOR_ID and AZURE_FRONT_DOOR_ENFORCE=true on the Node server to reject direct origin traffic."
+    },
+    "waf": {
+      "policyName": "waf-ecorecycle-policy",
+      "mode": "Prevention",
+      "managedRuleSets": [
+        { "type": "Microsoft_DefaultRuleSet", "version": "2.1" },
+        { "type": "Microsoft_BotManagerRuleSet", "version": "1.0" }
+      ]
+    }
+  },
+  "gcp": {
+    "cloudArmorWaf": {
+      "securityPolicy": "ecorecycle-armor-policy",
+      "rules": [
+        { "priority": 1000, "expression": "evaluatePreconfiguredWaf('sqli-v33-stable')", "action": "deny(403)" },
+        { "priority": 1010, "expression": "evaluatePreconfiguredWaf('xss-v33-stable')", "action": "deny(403)" },
+        { "priority": 1020, "expression": "evaluatePreconfiguredWaf('lfi-v33-stable')", "action": "deny(403)" },
+        { "priority": 2000, "action": "rate_based_ban", "rateLimitPerMin": 120 }
+      ]
+    },
+    "recaptchaEnterprise": {
+      "mode": "enterprise",
+      "scoreThreshold": 0.5,
+      "assessmentEndpoint": "https://recaptchaenterprise.googleapis.com/v1/projects/<PROJECT_ID>/assessments"
+    },
+    "storage": {
+      "bucket": "ecorecycle-gcp-archive",
+      "uploadApi": "https://storage.googleapis.com/upload/storage/v1/b/<BUCKET>/o"
+    }
+  }
+}

@@ -7,6 +7,9 @@ import {
   Factory,
   Wallet,
   Recycle,
+  ShieldAlert,
+  Cloud,
+  Bot,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -17,6 +20,9 @@ const NAV_ITEMS = [
   { id: 'certifications', label: 'EHS Certifications', icon: ShieldCheck },
   { id: 'sites', label: 'Recycling Sites', icon: Factory },
   { id: 'payroll', label: 'Payroll & Hazard Pay', icon: Wallet },
+  { id: 'security', label: 'Edge & Security', icon: ShieldAlert },
+  { id: 'storage', label: 'Cloud Storage', icon: Cloud },
+  { id: 'ai-agents', label: 'AI Agents', icon: Bot },
 ];
 
 export default function Sidebar({ activePage, onSelect }) {
